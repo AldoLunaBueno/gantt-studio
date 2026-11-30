@@ -1,0 +1,104 @@
+"""Pruebas unitarias para el servidor multi-diagrama, backups, ETag y MSPDI."""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT_DIR / "app"))
+
+from server import GanttStudioHandler, create_starter_gan, export_mspdi_xml, file_etag  # noqa: E402
+
+
+def _start_test_server(workspace: Path) -> tuple[ThreadingHTTPServer, str]:
+    GanttStudioHandler.workspace = workspace
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), GanttStudioHandler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    return srv, f"http://127.0.0.1:{port}"
+
+
+def test_multi_project_api_backups_and_etag_conflict(tmp_path: Path) -> None:
+    srv, base = _start_test_server(tmp_path)
+    try:
+        # 1. Crear proyecto nuevo vía POST /api/projects
+        req = urllib.request.Request(
+            f"{base}/api/projects",
+            data=json.dumps({"name": "Proyecto Alpha", "slug": "alpha"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req) as resp:
+            assert resp.status == 201
+            created = json.loads(resp.read().decode("utf-8"))
+            assert created["project"]["slug"] == "alpha"
+
+        # 2. Listar proyectos
+        with urllib.request.urlopen(f"{base}/api/projects") as resp:
+            projects = json.loads(resp.read().decode("utf-8"))["projects"]
+            assert [p["slug"] for p in projects] == ["alpha"]
+
+        # 3. Guardar cambios genera backup rotativo y actualiza .tex
+        model = created["project"]
+        model["tasks"][0]["color"] = "#9A3412"
+        save_req = urllib.request.Request(
+            f"{base}/api/projects/alpha",
+            data=json.dumps(model).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(save_req) as resp:
+            assert resp.status == 200
+            saved = json.loads(resp.read().decode("utf-8"))
+            new_etag = saved["schedule"]["etag"]
+
+        backups = list((tmp_path / ".gantt-backups").glob("alpha_*.gan"))
+        assert len(backups) == 1
+        assert (tmp_path / "build" / "alpha_gantt.tex").is_file()
+
+        # 4. PUT /gan con ETag obsoleto debe devolver 409 Conflict
+        raw_xml = (tmp_path / "alpha.gan").read_bytes()
+        bad_put = urllib.request.Request(
+            f"{base}/api/projects/alpha/gan",
+            data=raw_xml,
+            headers={"Content-Type": "application/xml", "If-Match": '"stale-etag"'},
+            method="PUT",
+        )
+        try:
+            urllib.request.urlopen(bad_put)
+            assert False, "Se esperaba 409 Conflict"
+        except urllib.error.HTTPError as err:
+            assert err.code == 409
+
+        # 5. PUT /gan con ETag correcto debe devolver 200 OK
+        good_put = urllib.request.Request(
+            f"{base}/api/projects/alpha/gan",
+            data=raw_xml,
+            headers={"Content-Type": "application/xml", "If-Match": f'"{new_etag}"'},
+            method="PUT",
+        )
+        with urllib.request.urlopen(good_put) as resp:
+            assert resp.status == 200
+            assert file_etag(tmp_path / "alpha.gan") == new_etag
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_mspdi_export_valid_xml(tmp_path: Path) -> None:
+    gan_path = tmp_path / "sample.gan"
+    create_starter_gan(gan_path, "Proyecto Demo", "2026-04-01")
+    xml_bytes = export_mspdi_xml(gan_path)
+    root = ET.fromstring(xml_bytes)
+    ns = {"p": "http://schemas.microsoft.com/project"}
+    assert root.tag == "{http://schemas.microsoft.com/project}Project"
+    tasks = root.findall("./p:Tasks/p:Task", ns)
+    assert len(tasks) == 9  # 1 root + 2 groups + 4 tasks + 2 milestones

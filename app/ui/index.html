@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gantt Studio</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Barra superior -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <div class="brand-title">Gantt Studio</div>
+        </div>
+
+        <div class="project-switcher">
+          <select id="project-select" class="select-compact" title="Cambiar de cronograma"></select>
+          <button id="btn-new-project" class="btn btn-outline btn-sm" title="Crear nuevo cronograma .gan">+ Nuevo</button>
+        </div>
+
+        <div id="stats-pills" class="stats-pills"></div>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="control-group" title="Desplaza todo el proyecto a una nueva fecha de inicio">
+          <span class="control-label">Inicio</span>
+          <input id="project-start-input" type="date" class="input-compact" />
+        </label>
+
+        <label class="toggle-pill" title="Al arrastrar o estirar una barra, empuja automáticamente las tareas dependientes">
+          <input id="auto-schedule-toggle" type="checkbox" checked />
+          <span class="toggle-track"></span>
+          <span class="toggle-text">Auto-Schedule</span>
+        </label>
+
+        <div class="segmented" role="group" aria-label="Zoom">
+          <button class="seg-btn active" data-zoom="weeks">Semanas</button>
+          <button class="seg-btn" data-zoom="compact">Compacto</button>
+          <button class="seg-btn" data-zoom="days">Días</button>
+        </div>
+
+        <button id="btn-undo" class="btn btn-ghost" title="Deshacer (Ctrl+Z)" disabled>↶</button>
+        <button id="btn-theme" class="btn btn-ghost" title="Cambiar tema claro/oscuro">◐</button>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="save-status" class="save-status">Sincronizado</span>
+        <button id="btn-compile-pdf" class="btn btn-primary" title="Compilar PDF en el contenedor y previsualizar">
+          Compilar PDF
+        </button>
+        <button id="btn-view-pdf" class="btn btn-secondary" title="Abrir visor del último PDF compilado">
+          Ver PDF
+        </button>
+        <a id="btn-download-gan" class="btn btn-outline" href="#" download title="Descargar archivo .gan (XML)">
+          .gan
+        </a>
+        <a id="btn-export-mspdi" class="btn btn-outline" href="#" download title="Exportar XML compatible con Microsoft Project / Planner">
+          MS Project
+        </a>
+      </div>
+    </header>
+
+    <!-- Espacio principal partido: Tabla WBS | Gantt | Inspector -->
+    <main class="workspace">
+      <section id="wbs-pane" class="wbs-pane">
+        <div class="pane-header wbs-header">
+          <div class="col-wbs">EDT</div>
+          <div class="col-name">
+            <span>Actividad / Hito</span>
+            <button id="btn-add-group" class="add-group-btn" title="Añadir nuevo bloque / fase">+ Bloque</button>
+          </div>
+          <div class="col-sem">Sem.</div>
+          <div class="col-dur">Dur.</div>
+          <div class="col-role">Rol</div>
+        </div>
+        <div id="wbs-body" class="wbs-body"></div>
+      </section>
+
+      <div id="splitter" class="splitter" title="Arrastra para ajustar el ancho de la tabla"></div>
+
+      <section id="gantt-pane" class="gantt-pane">
+        <div id="gantt-header-scroll" class="gantt-header-scroll">
+          <div id="gantt-header" class="gantt-header"></div>
+        </div>
+        <div id="gantt-body-scroll" class="gantt-body-scroll">
+          <div id="gantt-canvas" class="gantt-canvas">
+            <div id="gantt-grid" class="gantt-grid"></div>
+            <svg id="gantt-links" class="gantt-links"></svg>
+            <div id="gantt-rows" class="gantt-rows"></div>
+          </div>
+        </div>
+      </section>
+
+      <aside id="inspector" class="inspector collapsed">
+        <div class="inspector-header">
+          <div>
+            <div id="insp-wbs" class="insp-badge">EDT</div>
+            <h2 id="insp-title" class="insp-heading">Inspector</h2>
+          </div>
+          <button id="btn-close-inspector" class="btn-icon" title="Cerrar inspector">✕</button>
+        </div>
+        <div id="inspector-content" class="inspector-content">
+          <p class="empty-hint">Haz clic en cualquier fila o barra del Gantt para inspeccionar y editar sus propiedades.</p>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Barra de estado inferior con leyenda dinámica -->
+    <footer class="statusbar">
+      <div id="status-left">Autoguardado activo · Clic en una fila para resaltar y centrar su barra · Arrastra barras o bordes</div>
+      <div id="status-legend" class="status-legend"></div>
+    </footer>
+  </div>
+
+  <!-- Modal Visor PDF integrado -->
+  <div id="pdf-modal" class="pdf-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
+    <div class="pdf-dialog">
+      <div class="pdf-dialog-header">
+        <div>
+          <div id="pdf-modal-title" class="pdf-dialog-title">Vista previa del PDF compilado</div>
+          <div id="pdf-path-label" class="pdf-dialog-path">build/cronograma.pdf</div>
+        </div>
+        <div class="pdf-dialog-actions">
+          <a id="pdf-open-tab" class="btn btn-outline" href="#" target="_blank" rel="noopener">Abrir en pestaña</a>
+          <a id="pdf-download" class="btn btn-secondary" href="#" download>Descargar</a>
+          <button id="btn-close-pdf" class="btn-icon" title="Cerrar visor (Esc)">✕</button>
+        </div>
+      </div>
+      <iframe id="pdf-iframe" class="pdf-iframe" title="Vista previa PDF"></iframe>
+    </div>
+  </div>
+
+  <!-- Tooltip flotante durante arrastre -->
+  <div id="drag-tooltip" class="drag-tooltip hidden"></div>
+  <!-- Toast de notificaciones -->
+  <div id="toast" class="toast hidden">
+    <span id="toast-msg"></span>
+    <a id="toast-link" class="toast-link hidden" href="#" target="_blank" rel="noopener">Abrir PDF ↗</a>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

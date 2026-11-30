@@ -1,0 +1,24 @@
+# Ejemplo de configuración Nginx para exponer Gantt Studio en un VPS compartido.
+# 1. Crear credenciales: sudo htpasswd -c /etc/nginx/.htpasswd_gantt profesor
+# 2. Copiar a /etc/nginx/sites-available/gantt-studio y habilitar con Certbot HTTPS.
+
+server {
+    listen 80;
+    server_name gantt.tudominio.com;
+
+    gzip on;
+    gzip_types text/plain text/css application/json application/javascript application/xml;
+
+    location / {
+        auth_basic "Gantt Studio - Acceso Restringido";
+        auth_basic_user_file /etc/nginx/.htpasswd_gantt;
+
+        proxy_pass http://127.0.0.1:8765;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 90s;
+    }
+}
