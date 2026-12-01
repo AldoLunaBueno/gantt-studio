@@ -425,7 +425,15 @@ def render_pgfgantt_tex(schedule: ProjectSchedule) -> str:
     """Genera el entorno pgfgantt autocontenido en escala semanal limpia (S1..SN)."""
     total_slots = schedule.total_weeks * 2
     month_spans = compute_month_spans(schedule.project_start, schedule.total_weeks)
-    y_chart = 0.40 if len(schedule.tasks) >= 24 else 0.48
+    if len(schedule.tasks) >= 40:
+        y_chart = 0.31
+        x_unit = 0.86
+    elif len(schedule.tasks) >= 24:
+        y_chart = 0.40
+        x_unit = 0.76
+    else:
+        y_chart = 0.48
+        x_unit = 0.72
 
     lines: list[str] = [
         "% Archivo autogenerado por gan2latex.py — NO editar manualmente.",
@@ -434,10 +442,11 @@ def render_pgfgantt_tex(schedule: ProjectSchedule) -> str:
         r"\setganttlinklabel{s-s}{}%",
         r"\setganttlinklabel{f-f}{}%",
         r"\setganttlinklabel{s-f}{}%",
-        r"\noindent\resizebox{\linewidth}{!}{%",
+        r"\makeatletter\@ifundefined{ganttChartBox}{\newsavebox{\ganttChartBox}}{}\makeatother",
+        r"\sbox{\ganttChartBox}{%",
         r"\begin{ganttchart}[",
-        r"    x unit=0.68cm,",
-        r"    y unit title=0.52cm,",
+        rf"    x unit={x_unit:.2f}cm,",
+        r"    y unit title=0.46cm,",
         rf"    y unit chart={y_chart:.2f}cm,",
         r"    vgrid={*{1}{draw=none}, *{1}{dotted, gray!55}},",
         r"    hgrid={*{1}{solid, gray!18}},",
@@ -445,17 +454,21 @@ def render_pgfgantt_tex(schedule: ProjectSchedule) -> str:
         r"    title/.style={draw=gray!50, fill=ganttAccent!10},",
         r"    title label font=\footnotesize\bfseries\color{ganttAccent},",
         r"    bar/.style={draw=none, rounded corners=1.5pt},",
-        r"    bar height=0.62,",
+        r"    bar height=0.68,",
         r"    bar label font=\scriptsize,",
-        r"    bar label node/.append style={align=right},",
-        r"    group/.style={fill=ganttAccent, draw=ganttAccent},",
-        r"    group height=0.28,",
-        r"    group peaks width=0.28,",
-        r"    group peaks height=0.22,",
+        r"    bar label node/.append style={text width=10.2cm, align=left},",
+        r"    group/.append style={fill=ganttAccent, draw=ganttAccent},",
+        r"    group top shift=0.28,",
+        r"    group height=0.22,",
+        r"    group peaks tip position=0,",
+        r"    group peaks width=0.35,",
+        r"    group peaks height=0.34,",
         r"    group label font=\scriptsize\bfseries\color{ganttAccent},",
+        r"    group label node/.append style={text width=10.2cm, align=left},",
         r"    milestone/.style={fill=ganttHito, draw=ganttHito},",
         r"    milestone height=0.58,",
         r"    milestone label font=\scriptsize\bfseries\color{ganttHito},",
+        r"    milestone label node/.append style={text width=10.2cm, align=left},",
         r"    link/.style={-latex, draw=gray!65, line width=0.55pt, rounded corners=1.5pt},",
         r"    link bulge=0.35",
         rf"]{{1}}{{{total_slots}}}",
@@ -474,7 +487,13 @@ def render_pgfgantt_tex(schedule: ProjectSchedule) -> str:
     for idx, task in enumerate(schedule.tasks):
         s_slot, e_slot = task_to_halfweek_slots(task, schedule.project_start, total_slots)
         elem_name = f"t{task.task_id}"
-        label = latex_escape(f"{task.wbs} {task.name}")
+        indent_cm = task.depth * 0.34
+        indent_tex = rf"\hspace*{{{indent_cm:.2f}cm}}" if indent_cm > 0 else ""
+        raw_title = f"{task.wbs} {task.name}"
+        max_chars = max(36, 62 - task.depth * 3)
+        if len(raw_title) > max_chars:
+            raw_title = raw_title[: max_chars - 3].rstrip() + "..."
+        label = f"{indent_tex}{latex_escape(raw_title)}"
         grp_idx = max(1, task.top_group_index)
         row_end = r" \\" if idx < total_tasks - 1 else ""
 
@@ -496,7 +515,21 @@ def render_pgfgantt_tex(schedule: ProjectSchedule) -> str:
         link_type = GP_DEPEND_TYPES.get(dep.dep_type, "f-s")
         lines.append(rf"    \ganttlink[link type={link_type}]{{t{dep.source_id}}}{{t{dep.target_id}}}")
 
-    lines.extend([r"\end{ganttchart}%", "}", ""])
+    lines.extend(
+        [
+            r"\end{ganttchart}%",
+            r"}%",
+            r"\ifdim\wd\ganttChartBox>\linewidth",
+            r"  \sbox{\ganttChartBox}{\resizebox{\linewidth}{!}{\usebox{\ganttChartBox}}}%",
+            r"\fi",
+            r"\ifdim\ht\ganttChartBox>0.80\textheight",
+            r"  \noindent\resizebox{!}{0.80\textheight}{\usebox{\ganttChartBox}}%",
+            r"\else",
+            r"  \noindent\usebox{\ganttChartBox}%",
+            r"\fi",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 
