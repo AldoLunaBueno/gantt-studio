@@ -102,3 +102,41 @@ def test_mspdi_export_valid_xml(tmp_path: Path) -> None:
     assert root.tag == "{http://schemas.microsoft.com/project}Project"
     tasks = root.findall("./p:Tasks/p:Task", ns)
     assert len(tasks) == 9  # 1 root + 2 groups + 4 tasks + 2 milestones
+
+
+def test_sync_cli_multi_file_pull_with_match(tmp_path: Path) -> None:
+    import argparse
+    from sync_cli import cmd_pull
+
+    remote_ws = tmp_path / "remote"
+    local_ws = tmp_path / "local"
+    remote_ws.mkdir()
+    local_ws.mkdir()
+
+    create_starter_gan(remote_ws / "cronograma_a.gan", "Cronograma A", "2026-04-01")
+    create_starter_gan(remote_ws / "cronograma_b.gan", "Cronograma B", "2026-04-01")
+    create_starter_gan(remote_ws / "tesis_personal.gan", "Tesis", "2026-04-01")
+
+    srv, base = _start_test_server(remote_ws)
+    try:
+        args = argparse.Namespace(
+            remote=base,
+            slug="",
+            match="cronograma_*",
+            out=None,
+            out_dir=local_ws,
+            build_dir=Path("build"),
+            pdf=False,
+            user="",
+            password="",
+        )
+        rc = cmd_pull(args)
+        assert rc == 0
+        assert (local_ws / "cronograma_a.gan").is_file()
+        assert (local_ws / "cronograma_b.gan").is_file()
+        assert not (local_ws / "tesis_personal.gan").exists()
+        assert (local_ws / "build" / "cronograma_a_gantt.tex").is_file()
+        assert (local_ws / "build" / "cronograma_b_gantt.tex").is_file()
+    finally:
+        srv.shutdown()
+        srv.server_close()
