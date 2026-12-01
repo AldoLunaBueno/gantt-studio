@@ -104,6 +104,53 @@ def test_mspdi_export_valid_xml(tmp_path: Path) -> None:
     assert len(tasks) == 9  # 1 root + 2 groups + 4 tasks + 2 milestones
 
 
+def test_hierarchy_move_indent_outdent_roundtrip(tmp_path: Path) -> None:
+    from server import gan_to_json_model, save_json_model_to_gan
+
+    gan_path = tmp_path / "jerarquia.gan"
+    create_starter_gan(gan_path, "Prueba Jerarquía", "2026-04-01")
+    model = gan_to_json_model(gan_path)
+
+    # Mover la tarea "12" (Diseño técnico) fuera de Fase 1 -> dentro de Fase 2 como primera subactividad,
+    # e indentar "22" (Pruebas) dentro de "21" (Desarrollo principal)
+    tasks_by_id = {t["id"]: t for t in model["tasks"]}
+    tasks_by_id["12"]["parentId"] = "2"
+    tasks_by_id["22"]["parentId"] = "21"
+
+    # Reordenar hermanos en Fase 2: ["12", "21", "22", "23"]
+    ordered_ids = ["1", "11", "13", "2", "12", "21", "22", "23"]
+    model["tasks"] = [tasks_by_id[tid] for tid in ordered_ids]
+    # Limpiar dependencia ancestro->descendiente (21 -> 22 ahora es padre->hijo)
+    model["dependencies"] = [
+        d for d in model["dependencies"] if not (d["from"] == "21" and d["to"] == "22")
+    ]
+
+    save_json_model_to_gan(model, gan_path)
+    reloaded = gan_to_json_model(gan_path)
+
+    wbs_by_id = {t["id"]: t["wbs"] for t in reloaded["tasks"]}
+    assert wbs_by_id == {
+        "1": "1",
+        "11": "1.1",
+        "13": "1.2",
+        "2": "2",
+        "12": "2.1",
+        "21": "2.2",
+        "22": "2.2.1",
+        "23": "2.3",
+    }
+
+    xml_bytes = export_mspdi_xml(gan_path)
+    root = ET.fromstring(xml_bytes)
+    ns = {"p": "http://schemas.microsoft.com/project"}
+    outline_by_name = {
+        t.findtext("p:Name", default="", namespaces=ns): t.findtext("p:OutlineNumber", default="", namespaces=ns)
+        for t in root.findall("./p:Tasks/p:Task", ns)
+    }
+    assert outline_by_name["Diseño técnico y validación"] == "2.1"
+    assert outline_by_name["Pruebas integrales y entrega"] == "2.2.1"
+
+
 def test_sync_cli_multi_file_pull_with_match(tmp_path: Path) -> None:
     import argparse
     from sync_cli import cmd_pull

@@ -67,15 +67,26 @@
     <!-- Espacio principal partido: Tabla WBS | Gantt | Inspector -->
     <main class="workspace">
       <section id="wbs-pane" class="wbs-pane">
-        <div class="pane-header wbs-header">
-          <div class="col-wbs">EDT</div>
-          <div class="col-name">
-            <span>Actividad / Hito</span>
+        <div class="pane-header wbs-header-stack">
+          <div class="wbs-toolbar" role="toolbar" aria-label="Jerarquía EDT">
+            <div class="outline-controls">
+              <button id="btn-outdent" class="outline-btn" title="Anular sangría: subir un nivel jerárquico (Alt+Shift+←)" disabled>←</button>
+              <button id="btn-indent" class="outline-btn" title="Aplicar sangría: convertir en subactividad de la anterior (Alt+Shift+→)" disabled>→</button>
+              <span class="outline-sep" aria-hidden="true"></span>
+              <button id="btn-move-up" class="outline-btn" title="Mover arriba en el mismo nivel (Alt+Shift+↑)" disabled>↑</button>
+              <button id="btn-move-down" class="outline-btn" title="Mover abajo en el mismo nivel (Alt+Shift+↓)" disabled>↓</button>
+            </div>
             <button id="btn-add-group" class="add-group-btn" title="Añadir nuevo bloque / fase">+ Bloque</button>
           </div>
-          <div class="col-sem">Sem.</div>
-          <div class="col-dur">Dur.</div>
-          <div class="col-role">Rol</div>
+          <div class="wbs-header">
+            <div class="col-wbs">EDT</div>
+            <div class="col-name">
+              <span>Actividad / Hito</span>
+            </div>
+            <div class="col-sem">Sem.</div>
+            <div class="col-dur">Dur.</div>
+            <div class="col-role">Rol</div>
+          </div>
         </div>
         <div id="wbs-body" class="wbs-body"></div>
       </section>
@@ -111,7 +122,7 @@
 
     <!-- Barra de estado inferior con leyenda dinámica -->
     <footer class="statusbar">
-      <div id="status-left">Autoguardado activo · Clic en una fila para resaltar y centrar su barra · Arrastra barras o bordes</div>
+      <div id="status-left">Autoguardado activo · Clic en fila para seleccionar · Jerarquía EDT: botones ← → ↑ ↓ o Alt+Shift+Flechas</div>
       <div id="status-legend" class="status-legend"></div>
     </footer>
   </div>

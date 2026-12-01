@@ -275,7 +275,64 @@ html, body {
   border-bottom: 1px solid var(--border-strong);
 }
 
+.wbs-header-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.wbs-toolbar {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.outline-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.outline-btn {
+  width: 24px;
+  height: 21px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s, color 0.12s, opacity 0.12s;
+}
+
+.outline-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--accent-bright);
+  border-color: var(--accent-bright);
+}
+
+.outline-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.outline-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-strong);
+  margin: 0 3px;
+}
+
 .wbs-header {
+  height: 27px;
   display: grid;
   grid-template-columns: 58px 1fr 56px 52px 112px;
   align-items: center;

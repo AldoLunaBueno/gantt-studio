@@ -27,6 +27,10 @@
   const elProjectStart = document.getElementById("project-start-input");
   const elAutoSchedule = document.getElementById("auto-schedule-toggle");
   const elSaveStatus = document.getElementById("save-status");
+  const elBtnOutdent = document.getElementById("btn-outdent");
+  const elBtnIndent = document.getElementById("btn-indent");
+  const elBtnMoveUp = document.getElementById("btn-move-up");
+  const elBtnMoveDown = document.getElementById("btn-move-down");
   const elBtnAddGroup = document.getElementById("btn-add-group");
   const elWbsPane = document.getElementById("wbs-pane");
   const elWbsBody = document.getElementById("wbs-body");
@@ -278,6 +282,7 @@
       elWbsBody.innerHTML = `<div style="padding:16px" class="empty-hint">No hay cronogramas en este workspace. Pulsa <strong>+ Nuevo</strong> arriba para crear uno.</div>`;
       elGanttRows.innerHTML = "";
       elGanttLinks.innerHTML = "";
+      updateOutlineButtons();
       return;
     }
 
@@ -320,6 +325,7 @@
     renderGanttRows(visible, pxPerDay, canvasWidth);
     renderDependencyLinks(visible, pxPerDay, canvasWidth, canvasHeight);
     renderInspector();
+    updateOutlineButtons();
   }
 
   function renderTimelineHeader(totalColsDays, pxPerDay) {
@@ -854,6 +860,219 @@
     return ids;
   }
 
+  function getSiblings(parentId) {
+    if (!state.model) return [];
+    const normParent = parentId || null;
+    return state.model.tasks.filter((t) => (t.parentId || null) === normParent);
+  }
+
+  function getOutlineCapabilities(task) {
+    if (!task || !state.model) {
+      return { canMoveUp: false, canMoveDown: false, canIndent: false, canOutdent: false, prevSibling: null, nextSibling: null };
+    }
+    const siblings = getSiblings(task.parentId);
+    const idx = siblings.findIndex((s) => s.id === task.id);
+    const prevSibling = idx > 0 ? siblings[idx - 1] : null;
+    const nextSibling = idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : null;
+    return {
+      canMoveUp: Boolean(prevSibling),
+      canMoveDown: Boolean(nextSibling),
+      canIndent: Boolean(prevSibling && !prevSibling.isMilestone),
+      canOutdent: Boolean(task.parentId),
+      prevSibling,
+      nextSibling,
+    };
+  }
+
+  function updateOutlineButtons() {
+    const task = state.model && state.selectedId ? state.model.tasks.find((t) => t.id === state.selectedId) : null;
+    const caps = getOutlineCapabilities(task);
+    elBtnMoveUp.disabled = !caps.canMoveUp;
+    elBtnMoveDown.disabled = !caps.canMoveDown;
+    elBtnIndent.disabled = !caps.canIndent;
+    elBtnOutdent.disabled = !caps.canOutdent;
+    elBtnIndent.title = caps.prevSibling?.isMilestone
+      ? "No se puede indentar dentro de un hito"
+      : "Aplicar sangría: convertir en subactividad de la anterior (Alt+Shift+→)";
+  }
+
+  function extractSubtree(rootId) {
+    const m = state.model;
+    const subtreeIds = collectDescendantIds(rootId);
+    subtreeIds.add(rootId);
+    return {
+      subtree: m.tasks.filter((t) => subtreeIds.has(t.id)),
+      rest: m.tasks.filter((t) => !subtreeIds.has(t.id)),
+    };
+  }
+
+  function findSubtreeLastIndex(taskList, rootId) {
+    const ids = new Set([rootId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const t of taskList) {
+        if (t.parentId && ids.has(t.parentId) && !ids.has(t.id)) {
+          ids.add(t.id);
+          added = true;
+        }
+      }
+    }
+    let lastIdx = -1;
+    for (let i = 0; i < taskList.length; i++) {
+      if (ids.has(taskList[i].id)) lastIdx = i;
+    }
+    return lastIdx;
+  }
+
+  function pruneHierarchyDependencies() {
+    const m = state.model;
+    if (!m) return;
+    const byId = new Map(m.tasks.map((t) => [t.id, t]));
+    function isAncestor(ancId, nodeId) {
+      let cur = byId.get(nodeId);
+      while (cur && cur.parentId) {
+        if (cur.parentId === ancId) return true;
+        cur = byId.get(cur.parentId);
+      }
+      return false;
+    }
+    m.dependencies = m.dependencies.filter(
+      (d) => d.from !== d.to && !isAncestor(d.from, d.to) && !isAncestor(d.to, d.from)
+    );
+  }
+
+  function getRootTask(task, byId) {
+    let cur = task;
+    while (cur && cur.parentId && byId.has(cur.parentId)) {
+      cur = byId.get(cur.parentId);
+    }
+    return cur;
+  }
+
+  function syncHierarchyColors(movedTaskId, oldParentId) {
+    const m = state.model;
+    if (!m) return;
+    const byId = new Map(m.tasks.map((t) => [t.id, t]));
+    const moved = byId.get(movedTaskId);
+    if (!moved) return;
+
+    if (!moved.parentId) {
+      if (!moved.isMilestone) {
+        const baseColor = DEFAULT_PALETTE[((moved.topGroupIndex || 1) - 1) % DEFAULT_PALETTE.length];
+        moved.color = baseColor;
+        const descIds = collectDescendantIds(moved.id);
+        for (const t of m.tasks) {
+          if (descIds.has(t.id) && !t.isMilestone) {
+            t.color = t.isGroup ? lightenHex(baseColor, 0.12) : lightenHex(baseColor, 0.22);
+          }
+        }
+      }
+    } else {
+      const root = getRootTask(moved, byId);
+      const rootBase = root ? getTaskColor(root) : DEFAULT_PALETTE[0];
+      const affected = collectDescendantIds(moved.id);
+      affected.add(moved.id);
+      if (moved.parentId && moved.parentId !== root.id) {
+        affected.add(moved.parentId);
+      }
+      for (const t of m.tasks) {
+        if (affected.has(t.id) && !t.isMilestone && t.depth > 0) {
+          t.color = t.isGroup ? lightenHex(rootBase, 0.12) : lightenHex(rootBase, 0.22);
+        }
+      }
+    }
+
+    if (oldParentId && byId.has(oldParentId)) {
+      const oldParent = byId.get(oldParentId);
+      if (!oldParent.isMilestone && oldParent.depth > 0 && !oldParent.isGroup) {
+        const oldRoot = getRootTask(oldParent, byId);
+        const oldRootBase = oldRoot ? getTaskColor(oldRoot) : DEFAULT_PALETTE[0];
+        oldParent.color = lightenHex(oldRootBase, 0.22);
+      }
+    }
+  }
+
+  function finishOutlineChange(taskId) {
+    render();
+    const rowEl = elWbsBody.querySelector(`.wbs-row[data-id="${CSS.escape(taskId)}"]`);
+    if (rowEl) rowEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    scheduleAutoSave();
+  }
+
+  function moveTaskUp(taskId = state.selectedId) {
+    const m = state.model;
+    const task = m && taskId ? m.tasks.find((t) => t.id === taskId) : null;
+    const caps = getOutlineCapabilities(task);
+    if (!caps.canMoveUp) return;
+
+    pushUndo();
+    const { subtree, rest } = extractSubtree(task.id);
+    const targetIdx = rest.findIndex((t) => t.id === caps.prevSibling.id);
+    rest.splice(targetIdx, 0, ...subtree);
+    m.tasks = rest;
+    recomputeSchedule({ cascade: state.autoSchedule });
+    finishOutlineChange(task.id);
+  }
+
+  function moveTaskDown(taskId = state.selectedId) {
+    const m = state.model;
+    const task = m && taskId ? m.tasks.find((t) => t.id === taskId) : null;
+    const caps = getOutlineCapabilities(task);
+    if (!caps.canMoveDown) return;
+
+    pushUndo();
+    const { subtree, rest } = extractSubtree(task.id);
+    const lastIdx = findSubtreeLastIndex(rest, caps.nextSibling.id);
+    rest.splice(lastIdx + 1, 0, ...subtree);
+    m.tasks = rest;
+    recomputeSchedule({ cascade: state.autoSchedule });
+    finishOutlineChange(task.id);
+  }
+
+  function indentTask(taskId = state.selectedId) {
+    const m = state.model;
+    const task = m && taskId ? m.tasks.find((t) => t.id === taskId) : null;
+    const caps = getOutlineCapabilities(task);
+    if (!caps.canIndent) return;
+
+    pushUndo();
+    const oldParentId = task.parentId || null;
+    const newParent = caps.prevSibling;
+    const { subtree, rest } = extractSubtree(task.id);
+    const lastIdx = findSubtreeLastIndex(rest, newParent.id);
+    task.parentId = newParent.id;
+    rest.splice(lastIdx + 1, 0, ...subtree);
+    m.tasks = rest;
+    state.collapsedGroups.delete(newParent.id);
+    pruneHierarchyDependencies();
+    recomputeSchedule({ cascade: state.autoSchedule });
+    syncHierarchyColors(task.id, oldParentId);
+    finishOutlineChange(task.id);
+  }
+
+  function outdentTask(taskId = state.selectedId) {
+    const m = state.model;
+    const task = m && taskId ? m.tasks.find((t) => t.id === taskId) : null;
+    const caps = getOutlineCapabilities(task);
+    if (!caps.canOutdent) return;
+
+    const oldParent = m.tasks.find((t) => t.id === task.parentId);
+    if (!oldParent) return;
+
+    pushUndo();
+    const oldParentId = oldParent.id;
+    const { subtree, rest } = extractSubtree(task.id);
+    const lastIdx = findSubtreeLastIndex(rest, oldParentId);
+    task.parentId = oldParent.parentId || null;
+    rest.splice(lastIdx + 1, 0, ...subtree);
+    m.tasks = rest;
+    pruneHierarchyDependencies();
+    recomputeSchedule({ cascade: state.autoSchedule });
+    syncHierarchyColors(task.id, oldParentId);
+    finishOutlineChange(task.id);
+  }
+
   function deleteTaskSubtree(rootId) {
     const m = state.model;
     pushUndo();
@@ -1117,6 +1336,10 @@
   });
   elBtnNewProject.addEventListener("click", createNewProject);
   elBtnAddGroup.addEventListener("click", addGroup);
+  elBtnMoveUp.addEventListener("click", () => moveTaskUp());
+  elBtnMoveDown.addEventListener("click", () => moveTaskDown());
+  elBtnIndent.addEventListener("click", () => indentTask());
+  elBtnOutdent.addEventListener("click", () => outdentTask());
 
   elProjectStart.addEventListener("change", () => {
     if (!state.model || !elProjectStart.value) return;
@@ -1257,6 +1480,9 @@
   elBtnUndo.addEventListener("click", () => {
     if (!state.undoStack.length) return;
     state.model = state.undoStack.pop();
+    if (state.selectedId && !state.model.tasks.some((t) => t.id === state.selectedId)) {
+      state.selectedId = null;
+    }
     elBtnUndo.disabled = state.undoStack.length === 0;
     recomputeSchedule({ cascade: false });
     render();
@@ -1269,16 +1495,43 @@
   });
 
   window.addEventListener("keydown", (ev) => {
+    const modalOpen = !elSettingsModal.classList.contains("hidden") || !elPdfModal.classList.contains("hidden");
+    const isEditingField = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable;
+
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
       ev.preventDefault();
       saveSchedule({ silent: false });
-    } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
-      ev.preventDefault();
-      elBtnUndo.click();
-    } else if (ev.key === "Escape") {
+      return;
+    }
+    if (ev.key === "Escape") {
       if (!elSettingsModal.classList.contains("hidden")) closeSettingsModal();
       else if (!elPdfModal.classList.contains("hidden")) closePdfModal();
       else elInspector.classList.add("collapsed");
+      return;
+    }
+    if (modalOpen || isEditingField) return;
+
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") {
+      ev.preventDefault();
+      elBtnUndo.click();
+    } else if (ev.altKey && ev.shiftKey && state.selectedId) {
+      if (ev.key === "ArrowUp") { ev.preventDefault(); moveTaskUp(); }
+      else if (ev.key === "ArrowDown") { ev.preventDefault(); moveTaskDown(); }
+      else if (ev.key === "ArrowRight") { ev.preventDefault(); indentTask(); }
+      else if (ev.key === "ArrowLeft") { ev.preventDefault(); outdentTask(); }
+    } else if (!ev.altKey && !ev.shiftKey && !ev.ctrlKey && !ev.metaKey && state.model && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
+      const visible = getVisibleTasks();
+      if (!visible.length) return;
+      const curIdx = visible.findIndex((t) => t.id === state.selectedId);
+      if (curIdx === -1) return;
+      const nextIdx = ev.key === "ArrowUp" ? Math.max(0, curIdx - 1) : Math.min(visible.length - 1, curIdx + 1);
+      if (nextIdx !== curIdx) {
+        ev.preventDefault();
+        selectTask(visible[nextIdx].id, {
+          scrollToRow: true,
+          openInspector: !elInspector.classList.contains("collapsed"),
+        });
+      }
     }
   });
 
