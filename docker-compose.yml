@@ -11,7 +11,7 @@ services:
       - "com.centurylinklabs.watchtower.enable=true"
 
   watchtower:
-    image: containrrr/watchtower:latest
+    image: nickfedor/watchtower:latest
     container_name: gantt-studio-watchtower
     restart: unless-stopped
     volumes:
