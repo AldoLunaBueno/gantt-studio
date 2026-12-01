@@ -37,11 +37,12 @@
         </label>
 
         <div class="segmented" role="group" aria-label="Zoom">
-          <button class="seg-btn active" data-zoom="weeks">Semanas</button>
-          <button class="seg-btn" data-zoom="compact">Compacto</button>
+          <button class="seg-btn" data-zoom="weeks">Semanas</button>
+          <button class="seg-btn active" data-zoom="compact">Compacto</button>
           <button class="seg-btn" data-zoom="days">Días</button>
         </div>
 
+        <button id="btn-project-settings" class="btn btn-outline btn-sm" title="Editar nombre del proyecto y administrar roles">Proyecto y Roles</button>
         <button id="btn-undo" class="btn btn-ghost" title="Deshacer (Ctrl+Z)" disabled>↶</button>
         <button id="btn-theme" class="btn btn-ghost" title="Cambiar tema claro/oscuro">◐</button>
       </div>
@@ -113,6 +114,34 @@
       <div id="status-left">Autoguardado activo · Clic en una fila para resaltar y centrar su barra · Arrastra barras o bordes</div>
       <div id="status-legend" class="status-legend"></div>
     </footer>
+  </div>
+
+  <!-- Modal Proyecto y Roles -->
+  <div id="settings-modal" class="pdf-modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="settings-dialog">
+      <div class="pdf-dialog-header">
+        <div id="settings-modal-title" class="pdf-dialog-title">Proyecto y Roles</div>
+        <button id="btn-close-settings" class="btn-icon" title="Cerrar (Esc)">✕</button>
+      </div>
+      <div class="settings-body">
+        <div class="field">
+          <label>Nombre del proyecto</label>
+          <input id="set-project-name" type="text" />
+        </div>
+        <div class="field">
+          <label>Organización / Equipo</label>
+          <input id="set-project-company" type="text" />
+        </div>
+        <div class="field">
+          <label>Roles disponibles en este cronograma</label>
+          <div id="set-roles-list" class="roles-list"></div>
+          <div class="role-add-row">
+            <input id="set-new-role" type="text" placeholder="Nuevo rol (ej. Analista Tributario)" />
+            <button id="btn-add-role" class="btn btn-secondary btn-sm">+ Añadir</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Modal Visor PDF integrado -->

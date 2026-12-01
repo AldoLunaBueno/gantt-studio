@@ -728,3 +728,58 @@ html, body {
 .pdf-dialog-path { font-size: 11px; color: var(--text-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .pdf-dialog-actions { display: flex; align-items: center; gap: 8px; }
 .pdf-iframe { flex: 1; width: 100%; border: none; background: #525659; }
+
+.settings-dialog {
+  width: min(500px, 94vw);
+  max-height: 85vh;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.settings-body {
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.roles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.role-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.role-row input[type="text"] {
+  flex: 1;
+}
+
+.role-add-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.role-add-row input[type="text"] {
+  flex: 1;
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12.5px;
+  font-family: inherit;
+}

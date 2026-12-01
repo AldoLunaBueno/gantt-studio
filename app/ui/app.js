@@ -13,7 +13,7 @@
     selectedId: null,
     hoveredId: null,
     collapsedGroups: new Set(),
-    zoom: "weeks",
+    zoom: "compact",
     autoSchedule: true,
     undoStack: [],
     saveTimer: null,
@@ -48,6 +48,14 @@
   const elBtnExportMspdi = document.getElementById("btn-export-mspdi");
   const elBtnUndo = document.getElementById("btn-undo");
   const elBtnTheme = document.getElementById("btn-theme");
+  const elBtnSettings = document.getElementById("btn-project-settings");
+  const elSettingsModal = document.getElementById("settings-modal");
+  const elBtnCloseSettings = document.getElementById("btn-close-settings");
+  const elSetProjectName = document.getElementById("set-project-name");
+  const elSetProjectCompany = document.getElementById("set-project-company");
+  const elSetRolesList = document.getElementById("set-roles-list");
+  const elSetNewRole = document.getElementById("set-new-role");
+  const elBtnAddRole = document.getElementById("btn-add-role");
   const elBtnCloseInsp = document.getElementById("btn-close-inspector");
   const elStatusLegend = document.getElementById("status-legend");
   const elPdfModal = document.getElementById("pdf-modal");
@@ -253,7 +261,7 @@
 
   function getDurationLabel(task) {
     if (task.isMilestone) return "Hito";
-    return `${(task.duration / 7).toFixed(1).replace(".", ",")}s`;
+    return `${task.duration}d`;
   }
 
   function getTaskColor(task) {
@@ -1135,6 +1143,84 @@
     });
   });
 
+  function openSettingsModal() {
+    if (!state.model) return;
+    elSetProjectName.value = state.model.name || "";
+    elSetProjectCompany.value = state.model.company || "";
+    renderRolesManager();
+    elSettingsModal.classList.remove("hidden");
+  }
+
+  function closeSettingsModal() {
+    elSettingsModal.classList.add("hidden");
+  }
+
+  function syncTaskRoleNamesFromIds() {
+    const m = state.model;
+    const resById = new Map(m.resources.map((r) => [r.id, r.name]));
+    for (const t of m.tasks) {
+      t.resourceIds = (t.resourceIds || []).filter((rid) => resById.has(rid));
+      t.resources = t.resourceIds.map((rid) => resById.get(rid));
+    }
+  }
+
+  function renderRolesManager() {
+    const m = state.model;
+    if (!m) return;
+    elSetRolesList.innerHTML = m.resources.length
+      ? m.resources.map((r) => `
+          <div class="role-row" data-role-id="${escapeAttr(r.id)}">
+            <input type="text" class="input-compact" value="${escapeAttr(r.name)}" />
+            <button class="btn btn-outline btn-sm" data-del-role="${escapeAttr(r.id)}" title="Eliminar rol">✕</button>
+          </div>
+        `).join("")
+      : `<div class="empty-hint">No hay roles definidos aún.</div>`;
+
+    elSetRolesList.querySelectorAll(".role-row input").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        const rid = inp.closest(".role-row").dataset.roleId;
+        const role = m.resources.find((r) => r.id === rid);
+        if (!role) return;
+        const nextName = inp.value.trim();
+        if (!nextName) {
+          inp.value = role.name;
+          return;
+        }
+        pushUndo();
+        role.name = nextName;
+        syncTaskRoleNamesFromIds();
+        render();
+        scheduleAutoSave();
+      });
+    });
+
+    elSetRolesList.querySelectorAll("[data-del-role]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const rid = btn.dataset.delRole;
+        pushUndo();
+        m.resources = m.resources.filter((r) => r.id !== rid);
+        syncTaskRoleNamesFromIds();
+        renderRolesManager();
+        render();
+        scheduleAutoSave();
+      });
+    });
+  }
+
+  function addRoleFromModal() {
+    const m = state.model;
+    if (!m) return;
+    const name = elSetNewRole.value.trim();
+    if (!name) return;
+    pushUndo();
+    const maxId = m.resources.reduce((acc, r) => Math.max(acc, parseInt(r.id, 10) || 0), -1);
+    m.resources.push({ id: String(maxId + 1), name });
+    elSetNewRole.value = "";
+    renderRolesManager();
+    render();
+    scheduleAutoSave();
+  }
+
   elBtnCompile.addEventListener("click", compilePdf);
   elBtnViewPdf.addEventListener("click", () => {
     if (!state.activeSlug) return;
@@ -1142,6 +1228,30 @@
   });
   elBtnClosePdf.addEventListener("click", closePdfModal);
   elPdfModal.addEventListener("click", (ev) => { if (ev.target === elPdfModal) closePdfModal(); });
+  elBtnSettings.addEventListener("click", openSettingsModal);
+  elBtnCloseSettings.addEventListener("click", closeSettingsModal);
+  elSettingsModal.addEventListener("click", (ev) => { if (ev.target === elSettingsModal) closeSettingsModal(); });
+  elBtnAddRole.addEventListener("click", addRoleFromModal);
+  elSetNewRole.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); addRoleFromModal(); }
+  });
+  elSetProjectName.addEventListener("change", () => {
+    if (!state.model) return;
+    const next = elSetProjectName.value.trim();
+    if (!next) { elSetProjectName.value = state.model.name; return; }
+    pushUndo();
+    state.model.name = next;
+    const opt = elProjectSelect.querySelector(`option[value="${CSS.escape(state.activeSlug)}"]`);
+    if (opt) opt.textContent = `${next} (${state.activeSlug}.gan)`;
+    render();
+    scheduleAutoSave();
+  });
+  elSetProjectCompany.addEventListener("change", () => {
+    if (!state.model) return;
+    pushUndo();
+    state.model.company = elSetProjectCompany.value.trim();
+    scheduleAutoSave();
+  });
   elBtnCloseInsp.addEventListener("click", () => elInspector.classList.add("collapsed"));
 
   elBtnUndo.addEventListener("click", () => {
@@ -1166,7 +1276,8 @@
       ev.preventDefault();
       elBtnUndo.click();
     } else if (ev.key === "Escape") {
-      if (!elPdfModal.classList.contains("hidden")) closePdfModal();
+      if (!elSettingsModal.classList.contains("hidden")) closeSettingsModal();
+      else if (!elPdfModal.classList.contains("hidden")) closePdfModal();
       else elInspector.classList.add("collapsed");
     }
   });

@@ -300,9 +300,7 @@ def format_weeks_range(task: Task, project_start: dt.date, total_weeks: int) -> 
 def format_duration_weeks(task: Task) -> str:
     if task.is_milestone:
         return "Hito"
-    weeks = task.duration_days / 7.0
-    formatted = f"{weeks:.1f}".replace(".", ",")
-    return f"{formatted} sem."
+    return f"{task.duration_days} d"
 
 
 def task_to_halfweek_slots(task: Task, project_start: dt.date, total_slots: int) -> tuple[int, int]:
