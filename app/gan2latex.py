@@ -354,8 +354,9 @@ def _render_color_definitions(schedule: ProjectSchedule) -> list[str]:
     groups = _collect_group_colors(schedule)
     primary_hex = groups[0][2] if groups else "003B71"
     lines = [
-        rf"\definecolor{{ganttAccent}}{{HTML}}{{{primary_hex}}}",
+        r"\definecolor{ganttAccent}{HTML}{" + primary_hex + "}",
         r"\definecolor{ganttLight}{HTML}{EBF2F8}",
+        r"\definecolor{ganttSubLight}{HTML}{F4F8FC}",
         r"\definecolor{ganttHito}{HTML}{B91C1C}",
         r"\definecolor{ganttHitoLight}{HTML}{FDECEC}",
     ]
@@ -373,7 +374,7 @@ def render_wbs_table_tex(schedule: ProjectSchedule) -> str:
         r"\begingroup",
         r"\small",
         r"\renewcommand{\arraystretch}{1.18}",
-        r"\begin{longtable}{@{}l >{\raggedright\arraybackslash}p{8.0cm} c c >{\raggedright\arraybackslash}p{3.3cm}@{}}",
+        r"\begin{longtable}{@{}l >{\raggedright\arraybackslash}p{7.8cm} c c >{\raggedright\arraybackslash}p{3.3cm}@{}}",
         r"\toprule",
         r"\textbf{EDT} & \textbf{Actividad / Hito} & \textbf{Semanas} & \textbf{Duración} & \textbf{Rol Responsable} \\",
         r"\midrule",
@@ -396,20 +397,26 @@ def render_wbs_table_tex(schedule: ProjectSchedule) -> str:
         dur_tex = format_duration_weeks(task)
         roles_tex = latex_escape(", ".join(task.resources)) if task.resources else r"--"
 
-        if task.is_group:
+        indent = rf"\hspace{{{task.depth * 0.75:.2f}em}}" if task.depth > 0 else ""
+
+        if task.is_group and task.depth == 0:
             if task.wbs != "1":
                 lines.append(r"\addlinespace[4pt]")
             lines.append(
                 rf"\rowcolor{{ganttLight}} \textbf{{{wbs_tex}}} & \textbf{{{name_tex}}} & "
                 rf"\textbf{{{sem_tex}}} & \textbf{{{dur_tex}}} & \textbf{{{roles_tex}}} \\"
             )
+        elif task.is_group:
+            lines.append(
+                rf"\rowcolor{{ganttSubLight}} \textbf{{{wbs_tex}}} & {indent}\textbf{{{name_tex}}} & "
+                rf"\textbf{{{sem_tex}}} & \textbf{{{dur_tex}}} & {roles_tex} \\"
+            )
         elif task.is_milestone:
             lines.append(
-                rf"\rowcolor{{ganttHitoLight}} \textbf{{{wbs_tex}}} & \textcolor{{ganttHito}}{{\textbf{{{name_tex}}}}} & "
+                rf"\rowcolor{{ganttHitoLight}} \textbf{{{wbs_tex}}} & {indent}\textcolor{{ganttHito}}{{\textbf{{{name_tex}}}}} & "
                 rf"\textbf{{{sem_tex}}} & \textcolor{{ganttHito}}{{\textbf{{{dur_tex}}}}} & {roles_tex} \\"
             )
         else:
-            indent = r"\hspace{0.8em}" if task.depth > 0 else ""
             lines.append(rf"{wbs_tex} & {indent}{name_tex} & {sem_tex} & {dur_tex} & {roles_tex} \\")
 
     lines.extend([r"\end{longtable}", r"\endgroup", ""])

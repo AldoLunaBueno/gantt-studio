@@ -12,7 +12,8 @@
   --row-selected: rgba(37, 99, 235, 0.11);
   --row-selected-border: #2563eb;
   --row-hover: rgba(15, 23, 42, 0.035);
-  --group-bg: #eef4fa;
+  --group-bg: #e8f0f9;
+  --subgroup-bg: #f3f7fc;
   --hito-bg: #fef2f2;
   --hito: #dc2626;
   --link: #94a3b8;
@@ -37,6 +38,7 @@
   --row-selected-border: #38bdf8;
   --row-hover: rgba(255, 255, 255, 0.04);
   --group-bg: #172554;
+  --subgroup-bg: rgba(30, 58, 138, 0.38);
   --hito-bg: rgba(220, 38, 38, 0.14);
   --hito: #f87171;
   --link: #475569;
@@ -275,7 +277,7 @@ html, body {
 
 .wbs-header {
   display: grid;
-  grid-template-columns: 44px 1fr 56px 52px 112px;
+  grid-template-columns: 58px 1fr 56px 52px 112px;
   align-items: center;
   padding: 0 10px;
   font-size: 11px;
@@ -315,7 +317,7 @@ html, body {
 .wbs-row {
   height: var(--row-h);
   display: grid;
-  grid-template-columns: 44px 1fr 56px 52px 112px;
+  grid-template-columns: 58px 1fr 56px 52px 112px;
   align-items: center;
   padding: 0 10px;
   border-bottom: 1px solid var(--border);
@@ -326,6 +328,7 @@ html, body {
 
 .wbs-row:hover, .wbs-row.is-hovered { background: var(--row-hover); }
 .wbs-row.is-group { background: var(--group-bg); font-weight: 700; }
+.wbs-row.is-subgroup { background: var(--subgroup-bg); font-weight: 600; }
 .wbs-row.is-milestone { background: var(--hito-bg); }
 .wbs-row.is-selected {
   background: var(--row-selected) !important;
@@ -441,6 +444,7 @@ html, body {
 
 .gantt-row:hover, .gantt-row.is-hovered { background: var(--row-hover); }
 .gantt-row.is-group { background: var(--group-bg); }
+.gantt-row.is-subgroup { background: var(--subgroup-bg); }
 .gantt-row.is-milestone { background: var(--hito-bg); }
 .gantt-row.is-selected { background: var(--row-selected) !important; }
 
@@ -492,6 +496,16 @@ html, body {
 
 .gantt-group-bar::before { left: 0; border-right: 6px solid transparent; }
 .gantt-group-bar::after { right: 0; border-left: 6px solid transparent; }
+.gantt-group-bar.is-subgroup-bar {
+  top: 15px;
+  height: 7px;
+  opacity: 0.88;
+}
+.gantt-group-bar.is-subgroup-bar::before,
+.gantt-group-bar.is-subgroup-bar::after {
+  top: 7px;
+  border-top-width: 5px;
+}
 .gantt-group-bar.is-selected { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent-bright); z-index: 8; }
 
 .gantt-milestone {

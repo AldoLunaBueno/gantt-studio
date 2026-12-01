@@ -180,6 +180,7 @@
     }
 
     let topCounter = 0;
+    const orderedTasks = [];
     function walk(parentId, prefix, depth, topIdx) {
       const siblings = m.tasks.filter((t) => (t.parentId || null) === parentId);
       siblings.forEach((t, idx) => {
@@ -187,6 +188,7 @@
         t.wbs = prefix ? `${prefix}.${idx + 1}` : `${idx + 1}`;
         t.depth = depth;
         t.topGroupIndex = myTop;
+        orderedTasks.push(t);
         if (t.isGroup) {
           walk(t.id, t.wbs, depth + 1, myTop);
           const kids = childrenMap.get(t.id) || [];
@@ -205,6 +207,7 @@
       });
     }
     walk(null, "", 0, 1);
+    m.tasks = orderedTasks;
 
     let projStart = m.tasks[0].start;
     let projEnd = m.tasks[0].endExclusive;
@@ -223,7 +226,15 @@
   function getVisibleTasks() {
     const m = state.model;
     if (!m) return [];
-    return m.tasks.filter((t) => !t.parentId || !state.collapsedGroups.has(t.parentId));
+    const byId = new Map(m.tasks.map((t) => [t.id, t]));
+    return m.tasks.filter((t) => {
+      let cur = t.parentId ? byId.get(t.parentId) : null;
+      while (cur) {
+        if (state.collapsedGroups.has(cur.id)) return false;
+        cur = cur.parentId ? byId.get(cur.parentId) : null;
+      }
+      return true;
+    });
   }
 
   function getWeeksLabel(task) {
@@ -351,7 +362,8 @@
       const row = document.createElement("div");
       row.className = "wbs-row";
       row.dataset.id = task.id;
-      if (task.isGroup) row.classList.add("is-group");
+      if (task.isGroup && task.depth === 0) row.classList.add("is-group");
+      else if (task.isGroup) row.classList.add("is-subgroup");
       if (task.isMilestone) row.classList.add("is-milestone");
       if (task.id === state.selectedId) row.classList.add("is-selected");
       if (task.id === state.hoveredId) row.classList.add("is-hovered");
@@ -360,14 +372,15 @@
       const chevron = task.isGroup
         ? `<button class="chevron-btn" data-collapse="${task.id}">${collapsed ? "▸" : "▾"}</button>`
         : "";
-      const addBtn = task.isGroup
-        ? `<button class="add-child-btn" data-add-child="${task.id}" title="Añadir subactividad">+</button>`
+      const addBtn = !task.isMilestone
+        ? `<button class="add-child-btn" data-add-child="${task.id}" title="Añadir subactividad dentro de ${escapeAttr(task.wbs)}">+</button>`
         : "";
       const roleText = (task.resources || []).join(", ") || "—";
+      const indentPx = task.depth * 13;
 
       row.innerHTML = `
         <div class="wbs-code">${task.wbs}</div>
-        <div class="wbs-name-cell ${task.depth > 0 ? "wbs-indent" : ""}">
+        <div class="wbs-name-cell" style="padding-left:${indentPx}px">
           ${chevron}
           <span class="wbs-name-text" title="${escapeHtml(task.name)}">${escapeHtml(task.name)}</span>
           ${addBtn}
@@ -415,7 +428,8 @@
       const row = document.createElement("div");
       row.className = "gantt-row";
       row.dataset.id = task.id;
-      if (task.isGroup) row.classList.add("is-group");
+      if (task.isGroup && task.depth === 0) row.classList.add("is-group");
+      else if (task.isGroup) row.classList.add("is-subgroup");
       if (task.isMilestone) row.classList.add("is-milestone");
       if (task.id === state.selectedId) row.classList.add("is-selected");
       if (task.id === state.hoveredId) row.classList.add("is-hovered");
@@ -425,7 +439,7 @@
 
       if (task.isGroup) {
         const gbar = document.createElement("div");
-        gbar.className = `gantt-group-bar${task.id === state.selectedId ? " is-selected" : ""}`;
+        gbar.className = `gantt-group-bar${task.depth > 0 ? " is-subgroup-bar" : ""}${task.id === state.selectedId ? " is-selected" : ""}`;
         gbar.style.left = `${leftPx}px`;
         gbar.style.width = `${Math.max(8, task.duration * pxPerDay)}px`;
         gbar.style.background = color;
@@ -666,7 +680,7 @@
 
       ${task.isGroup ? `
         <div class="field">
-          <label>Color del bloque (actualiza barras y LaTeX)</label>
+          <label>Color del grupo (actualiza subniveles y LaTeX)</label>
           <div class="color-row">
             <input id="f-color" type="color" value="${escapeAttr(getTaskColor(task))}" />
             <span class="empty-hint">${escapeHtml(getTaskColor(task))}</span>
@@ -675,7 +689,8 @@
         <div class="empty-hint">
           Rango calculado automáticamente: ${formatDateShort(task.start)} → ${formatDateShort(addDaysIso(task.endExclusive, -1))} (${task.duration} días).
         </div>
-        <button id="f-add-child" class="btn btn-secondary">+ Añadir actividad en este bloque</button>
+        <button id="f-add-child" class="btn btn-secondary">+ Añadir subactividad en ${escapeHtml(task.wbs)}</button>
+        <button id="f-delete-group" class="btn btn-danger">Eliminar grupo y subniveles</button>
       ` : `
         <div class="field-row">
           <div class="field">
@@ -692,6 +707,8 @@
           <input id="f-milestone" type="checkbox" ${task.isMilestone ? "checked" : ""} />
           <span>Es hito (0 días)</span>
         </label>
+
+        ${!task.isMilestone ? `<button id="f-make-subgroup" class="btn btn-secondary">+ Desglosar en subactividades (${escapeHtml(task.wbs)}.1)</button>` : ""}
 
         <div class="field">
           <label>Roles responsables</label>
@@ -734,14 +751,26 @@
       fColor.addEventListener("input", () => {
         task.color = fColor.value;
         const barTint = lightenHex(task.color, 0.22);
+        const descIds = collectDescendantIds(task.id);
         m.tasks.forEach((child) => {
-          if (child.parentId === task.id && !child.isMilestone) child.color = barTint;
+          if (descIds.has(child.id) && !child.isMilestone) {
+            child.color = child.isGroup ? lightenHex(task.color, 0.12) : barTint;
+          }
         });
         render();
         scheduleAutoSave();
       });
       document.getElementById("f-add-child").addEventListener("click", () => addSubtask(task.id));
+      document.getElementById("f-delete-group").addEventListener("click", () => {
+        if (!window.confirm(`¿Eliminar '${task.wbs} ${task.name}' y todas sus subactividades?`)) return;
+        deleteTaskSubtree(task.id);
+      });
       return;
+    }
+
+    const btnMakeSub = document.getElementById("f-make-subgroup");
+    if (btnMakeSub) {
+      btnMakeSub.addEventListener("click", () => addSubtask(task.id));
     }
 
     const fStart = document.getElementById("f-start");
@@ -797,14 +826,37 @@
     });
 
     document.getElementById("f-delete").addEventListener("click", () => {
-      pushUndo();
-      m.tasks = m.tasks.filter((t) => t.id !== task.id);
-      m.dependencies = m.dependencies.filter((d) => d.from !== task.id && d.to !== task.id);
-      state.selectedId = null;
-      recomputeSchedule({ cascade: false });
-      render();
-      scheduleAutoSave();
+      deleteTaskSubtree(task.id);
     });
+  }
+
+  function collectDescendantIds(rootId) {
+    const m = state.model;
+    const ids = new Set();
+    const stack = [rootId];
+    while (stack.length) {
+      const cur = stack.pop();
+      for (const t of m.tasks) {
+        if (t.parentId === cur && !ids.has(t.id)) {
+          ids.add(t.id);
+          stack.push(t.id);
+        }
+      }
+    }
+    return ids;
+  }
+
+  function deleteTaskSubtree(rootId) {
+    const m = state.model;
+    pushUndo();
+    const toRemove = collectDescendantIds(rootId);
+    toRemove.add(rootId);
+    m.tasks = m.tasks.filter((t) => !toRemove.has(t.id));
+    m.dependencies = m.dependencies.filter((d) => !toRemove.has(d.from) && !toRemove.has(d.to));
+    state.selectedId = null;
+    if (m.tasks.length) recomputeSchedule({ cascade: false });
+    render();
+    scheduleAutoSave();
   }
 
   function addGroup() {
@@ -862,35 +914,44 @@
   function addSubtask(groupId) {
     const m = state.model;
     const group = m.tasks.find((t) => t.id === groupId);
-    if (!group) return;
+    if (!group || group.isMilestone) return;
     pushUndo();
 
+    const wasLeaf = !group.isGroup;
     const maxId = m.tasks.reduce((acc, t) => Math.max(acc, parseInt(t.id, 10) || 0), 100);
     const newId = String(maxId + 1);
     const siblings = m.tasks.filter((t) => t.parentId === groupId);
     const lastSibling = siblings[siblings.length - 1];
     const startIso = lastSibling ? lastSibling.endExclusive : group.start;
+    const initDur = wasLeaf ? Math.max(1, group.duration || 3) : 3;
 
     const newTask = {
       id: newId,
       parentId: groupId,
       wbs: "",
-      name: "Nueva actividad",
+      name: wasLeaf ? "Subactividad 1" : "Nueva actividad",
       start: startIso,
-      endExclusive: addDaysIso(startIso, 3),
-      duration: 3,
+      endExclusive: addDaysIso(startIso, initDur),
+      duration: initDur,
       isMilestone: false,
       isGroup: false,
-      depth: 1,
+      depth: (group.depth || 0) + 1,
       topGroupIndex: group.topGroupIndex,
-      color: lightenHex(getTaskColor(group), 0.22),
-      resources: [m.resources[1]?.name || m.resources[0]?.name].filter(Boolean),
-      resourceIds: [m.resources[1]?.id || m.resources[0]?.id].filter(Boolean),
+      color: lightenHex(getTaskColor(group), wasLeaf ? 0.14 : 0.22),
+      resources: group.resources?.length ? [...group.resources] : [m.resources[1]?.name || m.resources[0]?.name].filter(Boolean),
+      resourceIds: group.resourceIds?.length ? [...group.resourceIds] : [m.resources[1]?.id || m.resources[0]?.id].filter(Boolean),
       predecessors: [],
     };
 
-    const insertIdx = lastSibling ? m.tasks.indexOf(lastSibling) + 1 : m.tasks.indexOf(group) + 1;
-    m.tasks.splice(insertIdx, 0, newTask);
+    // Si `group` antes era una hoja con dependencias, trasladarlas a su primera subactividad hoja
+    if (wasLeaf) {
+      for (const dep of m.dependencies) {
+        if (dep.from === groupId) dep.from = newId;
+        if (dep.to === groupId) dep.to = newId;
+      }
+    }
+
+    m.tasks.push(newTask);
     state.collapsedGroups.delete(groupId);
     recomputeSchedule({ cascade: false });
     selectTask(newId, { scrollToBar: true, scrollToRow: true, openInspector: true });
